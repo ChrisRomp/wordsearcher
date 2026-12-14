@@ -206,7 +206,8 @@ function usableMask(input: GenerateInput): boolean[] {
 function quoteList(items: readonly string[], max = 5): string {
   const quoted = items.map((u) => `“${u}”`)
   if (quoted.length <= max) return quoted.join(', ')
-  return `${quoted.slice(0, max).join(', ')} and ${quoted.length - max} more words`
+  const rest = quoted.length - max
+  return `${quoted.slice(0, max).join(', ')} and ${rest} more ${rest === 1 ? 'word' : 'words'}`
 }
 
 export function generate(input: GenerateInput): GenerateResult {

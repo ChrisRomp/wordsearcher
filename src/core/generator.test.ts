@@ -266,6 +266,24 @@ describe('adversarial inputs', () => {
     expect(impossible.ok || impossible.reason === 'budget-exhausted').toBe(true)
   })
 
+  it('uses singular "word" when exactly one unplaced word is omitted', () => {
+    const list = words(...'APPLE BRICK CHAIR DREAM EARTH FLAME GRAPE HOUSE JUICE KNIFE LEMON'.split(' '))
+    const res = generate(
+      base({
+        rows: 5,
+        cols: 5,
+        directions: ['E'],
+        overlap: 'allow',
+        words: list,
+        budget: { restarts: 1 },
+      }),
+    )
+    expect(res.ok).toBe(false)
+    if (res.ok) return
+    expect(res.unplaced).toHaveLength(6)
+    expect(res.issues[0].message).toContain('and 1 more word.')
+  })
+
   it('names at most five of the words that did not fit', () => {
     const list = words(...'ALPHA BRAVO DELTA ECHO GOLF HOTEL INDIA JULIET KILO LIMA MIKE OSCAR PAPA QUEBEC ROMEO SIERRA TANGO'.split(' '))
     const res = generate(base({ rows: 6, cols: 6, words: list, budget: { restarts: 2 } }))
