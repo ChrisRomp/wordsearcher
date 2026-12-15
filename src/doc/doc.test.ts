@@ -4,7 +4,7 @@ import { ALL_DIRECTIONS } from '../core/directions'
 import { generate } from '../core/generator'
 import { normalizeWord } from '../core/normalize'
 import { DEFAULT_STYLE, GRID_MAX, defaultGenSettings } from '../state/settings'
-import { createDoc, docHash, parseDoc, puzzleId, DocError, type PuzzleDoc } from './puzzleDoc'
+import { createDoc, docHash, parseDoc, puzzleId, sanitizeSettings, DocError, type PuzzleDoc } from './puzzleDoc'
 import { decodeDoc, docFromHash, encodeDoc, shareUrl } from './share'
 
 function makeDoc(clueMode = false, n = 15, size = 15): PuzzleDoc {
@@ -88,6 +88,36 @@ describe('share links', () => {
     expect(parseDoc({ ...doc, style: { ...doc.style, autoTitle: 'x'.repeat(500) } }).style.autoTitle).toHaveLength(120)
     expect(parseDoc({ ...doc, style: { ...doc.style, autoTitle: 42 } }).style).not.toHaveProperty('autoTitle')
     expect(parseDoc({ ...doc, style: { ...doc.style, autoTitle: '   ' } }).style).not.toHaveProperty('autoTitle')
+  })
+
+  it('deterministically repairs duplicate word IDs and keeps placements aligned', () => {
+    const words = [
+      { id: 'dup', display: 'Cat', token: 'CAT', source: 'custom' as const },
+      { id: 'dup', display: 'Catalog', token: 'CATALOG', source: 'custom' as const },
+      { id: 'dup', display: 'Dog', token: 'DOG', source: 'custom' as const },
+    ]
+    const settings = { ...defaultGenSettings(), words, rows: 10, cols: 10, directions: ['E', 'S'] as const, allowNested: ['CAT'], seed: 'dup-id' }
+    const res = generate({ ...settings, directions: [...settings.directions], words: words.map((w, i) => ({ ...w, id: `tmp${i}` })), overlap: 'allow', filler: 'frequency', density: 0.5 })
+    if (!res.ok) throw new Error('generation failed')
+    const rawDoc = {
+      ...createDoc({ grid: res.grid, placements: res.placements, style: DEFAULT_STYLE, settings: { ...settings, directions: [...settings.directions] } }),
+      placements: res.placements.map((p) => ({ ...p, wordId: 'dup', ...(p.nestedIn ? { nestedIn: 'dup' } : {}) })),
+      settings: { ...settings, directions: [...settings.directions], words },
+    }
+
+    const parsedA = parseDoc(rawDoc)
+    const parsedB = parseDoc(rawDoc)
+    expect(parsedA.settings.words.map((w) => w.id)).toEqual(['dup', 'dup-2', 'dup-3'])
+    expect(sanitizeSettings(rawDoc.settings).words.map((w) => w.id)).toEqual(parsedA.settings.words.map((w) => w.id))
+    expect(parsedB.settings.words.map((w) => w.id)).toEqual(parsedA.settings.words.map((w) => w.id))
+
+    const cat = parsedA.placements.find((p) => p.token === 'CAT')!
+    const catalog = parsedA.placements.find((p) => p.token === 'CATALOG')!
+    const dog = parsedA.placements.find((p) => p.token === 'DOG')!
+    expect(cat.wordId).toBe('dup')
+    expect(catalog.wordId).toBe('dup-2')
+    expect(dog.wordId).toBe('dup-3')
+    expect(cat.nestedIn).toBe(catalog.wordId)
   })
 })
 

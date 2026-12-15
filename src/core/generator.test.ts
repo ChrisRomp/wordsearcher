@@ -173,7 +173,7 @@ describe('adversarial inputs', () => {
     expect(res).toMatchObject({ ok: false, reason: 'invalid-input' })
     if (!res.ok) {
       const issue = res.issues.find((i) => i.code === 'contained')!
-      expect(issue.wordIds).toEqual([list[0].id])
+      expect(issue.wordIds).toEqual([list[0].id, list[1].id])
       expect(issue.hostId).toBe(list[1].id)
       expect(issue.nestable).toBe(true)
     }
@@ -192,7 +192,11 @@ describe('adversarial inputs', () => {
     const list = words('CAT', 'CATALOG', 'BOBCAT')
     const res = generate(base({ words: list, allowNested: ['CAT'] }))
     expect(res).toMatchObject({ ok: false, reason: 'invalid-input' })
-    if (!res.ok) expect(res.issues.find((i) => i.code === 'contained')?.nestable).toBe(false)
+    if (!res.ok) {
+      const issue = res.issues.find((i) => i.code === 'contained')!
+      expect(issue.nestable).toBe(false)
+      expect(issue.wordIds).toEqual([list[0].id, list[1].id, list[2].id])
+    }
   })
 
   it('handles reverse pairs depending on directions', () => {

@@ -156,13 +156,18 @@ export function sanitizeStyle(raw: unknown): StyleSettings {
 export function sanitizeSettings(raw: unknown): GenSettings {
   const s = record(raw)
   const d = defaultGenSettings()
+  const seenIds = new Set<string>()
   const words = Array.isArray(s.words)
-    ? s.words.slice(0, LIMITS.words).flatMap((w) => {
+    ? s.words.slice(0, LIMITS.words).flatMap((w, i) => {
         const o = record(w)
         const token = str(o.token, 40)
         if (!/^[A-Z]{1,40}$/.test(token)) return []
+        const base = str(o.id, 40) || `w${i}`
+        let id = base
+        for (let n = 2; seenIds.has(id); n++) id = `${base.slice(0, 36)}-${n}`
+        seenIds.add(id)
         const entry: GenSettings['words'][number] = {
-          id: str(o.id, 40) || Math.random().toString(36).slice(2),
+          id,
           display: str(o.display, LIMITS.display) || token,
           token,
           source: oneOf(o.source, SOURCES, 'custom'),
@@ -205,14 +210,48 @@ function adoptPoolWords(doc: PuzzleDoc): void {
   const listed = new Set(doc.settings.words.map((w) => w.token))
   const extra = doc.placements.filter((p) => !listed.has(p.token))
   if (extra.length === 0 && !doc.placements.some((p) => p.fromPool)) return
+  const seenIds = new Set(doc.settings.words.map((w) => w.id))
+  const uniqueId = (raw: string) => {
+    let id = raw
+    for (let n = 2; seenIds.has(id); n++) id = `${raw.slice(0, 36)}-${n}`
+    seenIds.add(id)
+    return id
+  }
   doc.placements = doc.placements.map((p) => ({ ...p, fromPool: false }))
   doc.settings = {
     ...doc.settings,
     words: [
       ...doc.settings.words,
-      ...extra.map((p) => ({ id: p.wordId, display: p.display, token: p.token, source: p.source, ...(p.clue ? { clue: p.clue } : {}) })),
+      ...extra.map((p) => ({ id: uniqueId(p.wordId), display: p.display, token: p.token, source: p.source, ...(p.clue ? { clue: p.clue } : {}) })),
     ],
   }
+}
+
+/** Keeps placement wordId/nestedIn references aligned when duplicate IDs were repaired. */
+function alignPlacementIds(doc: PuzzleDoc): void {
+  const tokenById = new Map(doc.settings.words.map((w) => [w.id, w.token]))
+  const idsByToken = new Map<string, string[]>()
+  for (const w of doc.settings.words) idsByToken.set(w.token, [...(idsByToken.get(w.token) ?? []), w.id])
+
+  const origIds = doc.placements.map((p) => p.wordId)
+  const claimed = new Set<string>()
+  doc.placements = doc.placements.map((p) => {
+    if (tokenById.get(p.wordId) === p.token && !claimed.has(p.wordId)) {
+      claimed.add(p.wordId)
+      return p
+    }
+    const candidate = (idsByToken.get(p.token) ?? []).find((id) => !claimed.has(id))
+    if (!candidate) return p
+    claimed.add(candidate)
+    return candidate !== p.wordId ? { ...p, wordId: candidate } : p
+  })
+  doc.placements = doc.placements.map((p, i) => {
+    if (!p.nestedIn) return p
+    const hostIdx = doc.placements.findIndex((h, j) => j !== i && origIds[j] === p.nestedIn && h.token.includes(p.token))
+    if (hostIdx < 0) return p
+    const hostId = doc.placements[hostIdx].wordId
+    return hostId !== p.nestedIn ? { ...p, nestedIn: hostId } : p
+  })
 }
 
 /** Validates an untrusted doc and returns a clean copy, or throws DocError. */
@@ -265,6 +304,7 @@ export function parseDoc(raw: unknown): PuzzleDoc {
     createdAt: typeof o.createdAt === 'number' ? o.createdAt : Date.now(),
   }
   adoptPoolWords(doc)
+  alignPlacementIds(doc)
   if (typeof o.data === 'string') doc.data = str(o.data, 60)
   return doc
 }

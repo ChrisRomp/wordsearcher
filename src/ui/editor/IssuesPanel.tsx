@@ -1,7 +1,9 @@
 import { AlertTriangle, Info } from 'lucide-react'
 import { useState } from 'react'
+import { countOccurrences, reverse } from '../../core/normalize'
 import type { FitSuggestion, ValidationIssue, WordEntry } from '../../core/types'
-import { GRID_MAX } from '../../state/settings'
+import { oneWayDirections } from '../../core/validate'
+import { GRID_MAX, type GenSettings } from '../../state/settings'
 import { currentFit, useStore } from '../../state/store'
 import { Dialog } from '../primitives'
 
@@ -23,9 +25,9 @@ interface FitContext {
   confirmTrim: () => void
 }
 
-function actionsFor(issue: ValidationIssue, ctx: FitContext): Action[] {
+function actionsFor(issue: ValidationIssue, gen: GenSettings, ctx: FitContext): Action[] {
   const s = useStore.getState()
-  const { gen, failure } = s
+  const { failure } = s
   const word = (id?: string) => gen.words.find((w) => w.id === id)
   const remove = (id: string): Action | null => {
     const w = word(id)
@@ -41,15 +43,27 @@ function actionsFor(issue: ValidationIssue, ctx: FitContext): Action[] {
   switch (issue.code) {
     case 'contained': {
       const w = word(issue.wordIds[0])
-      const host = word(issue.hostId)
-      if (w && host && issue.nestable) list.push({ label: `Hide ${w.token} inside ${host.token}`, run: () => s.allowNested(w.token) })
-      list.push(remove(issue.wordIds[0]))
+      if (!w) break
+      const hosts = issue.wordIds
+        .slice(1)
+        .map(word)
+        .filter((h): h is WordEntry => !!h && h.token.includes(w.token))
+      if (hosts.length === 0) break
+      const total = hosts.reduce((n, h) => n + countOccurrences(h.token, w.token), 0)
+      const nestable = total === 1
+      if (nestable && gen.allowNested.includes(w.token)) break
+      if (nestable) list.push({ label: `Hide ${w.token} inside ${hosts[0].token}`, run: () => s.allowNested(w.token) })
+      list.push(remove(w.id), ...hosts.slice(0, 3).map((h) => remove(h.id)))
       break
     }
-    case 'reverse-conflict':
-      list.push(...issue.wordIds.slice(0, 2).map(remove))
+    case 'reverse-conflict': {
+      const a = word(issue.wordIds[0])
+      const b = word(issue.wordIds[1])
+      if (!a || !b || !b.token.includes(reverse(a.token)) || gen.directions.length === 0 || oneWayDirections(gen.directions).length > 0) break
+      list.push(remove(a.id), remove(b.id))
       list.push({ label: 'No backwards words', run: () => s.setGen({ directions: gen.directions.filter((d) => ['E', 'S', 'SE', 'NE'].includes(d)) }) })
       break
+    }
     case 'too-long':
       // Only a verified size; none is offered while other errors block the search.
       list.push(fitAction())
@@ -116,11 +130,12 @@ function TrimDialog({ open, fit, words, onClose }: { open: boolean; fit: FitSugg
 }
 
 export function IssuesPanel() {
+  const gen = useStore((s) => s.gen)
   const issues = useStore((s) => s.issues).filter((i) => i.code !== 'empty')
   const warnings = useStore((s) => s.warnings)
   const hasDoc = useStore((s) => !!s.doc)
   const fit = useStore(currentFit)
-  const words = useStore((s) => s.gen.words)
+  const { words } = gen
   // The fit being confirmed; a newer run replaces `fit`, which closes the dialog instead of reusing it.
   const [confirming, setConfirming] = useState<FitSuggestion | null>(null)
   if (issues.length === 0 && warnings.length === 0) return null
@@ -150,7 +165,7 @@ export function IssuesPanel() {
                   </p>
                 )}
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {actionsFor(issue, ctx(i)).map((a) => (
+                  {actionsFor(issue, gen, ctx(i)).map((a) => (
                     <button key={a.label} type="button" className="btn btn-sm" onClick={a.run}>
                       {a.label}
                     </button>
