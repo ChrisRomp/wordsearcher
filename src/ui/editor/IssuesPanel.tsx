@@ -2,7 +2,7 @@ import { AlertTriangle, Info } from 'lucide-react'
 import { useState } from 'react'
 import { countOccurrences, reverse } from '../../core/normalize'
 import type { FitSuggestion, ValidationIssue, WordEntry } from '../../core/types'
-import { anyReversible } from '../../core/validate'
+import { oneWayDirections } from '../../core/validate'
 import { GRID_MAX, type GenSettings } from '../../state/settings'
 import { currentFit, useStore } from '../../state/store'
 import { Dialog } from '../primitives'
@@ -59,7 +59,7 @@ function actionsFor(issue: ValidationIssue, gen: GenSettings, ctx: FitContext): 
     case 'reverse-conflict': {
       const a = word(issue.wordIds[0])
       const b = word(issue.wordIds[1])
-      if (!a || !b || !b.token.includes(reverse(a.token)) || !anyReversible(gen.directions)) break
+      if (!a || !b || !b.token.includes(reverse(a.token)) || gen.directions.length === 0 || oneWayDirections(gen.directions).length > 0) break
       list.push(remove(a.id), remove(b.id))
       list.push({ label: 'No backwards words', run: () => s.setGen({ directions: gen.directions.filter((d) => ['E', 'S', 'SE', 'NE'].includes(d)) }) })
       break

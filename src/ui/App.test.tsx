@@ -164,6 +164,22 @@ describe('editor', () => {
     expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Remove Catalog' })).not.toBeInTheDocument()
   })
 
+  it('drops stale reverse-conflict actions when a one-way direction is enabled', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    act(() => useStore.getState().setGen({ directions: ['E', 'W'] }))
+    await addWords(user, 'Live, Evil, Star')
+
+    expect(await screen.findByText(/LIVE and EVIL are each other spelled backwards/)).toBeInTheDocument()
+    expect(within(screen.getByRole('status')).getAllByRole('button', { name: 'No backwards words' }).length).toBeGreaterThan(0)
+
+    act(() => useStore.getState().setGen({ directions: ['E', 'W', 'S'] }))
+    const status = screen.getByRole('status')
+    expect(within(status).queryByRole('button', { name: 'Remove Live' })).not.toBeInTheDocument()
+    expect(within(status).queryByRole('button', { name: 'Remove Evil' })).not.toBeInTheDocument()
+    expect(within(status).queryByRole('button', { name: 'No backwards words' })).not.toBeInTheDocument()
+  })
+
   it('applies a difficulty preset and switches to custom when tweaked', async () => {
     const user = userEvent.setup()
     render(<App />)

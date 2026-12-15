@@ -22,7 +22,7 @@ export interface WordAnalysis {
 }
 
 /** Directions that can't be read backwards within the enabled set. */
-function oneWayDirections(dirs: readonly DirectionId[]): DirectionId[] {
+export function oneWayDirections(dirs: readonly DirectionId[]): DirectionId[] {
   return dirs.filter((d) => !dirs.includes(DIRECTIONS[d].opposite))
 }
 
