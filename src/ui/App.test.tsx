@@ -86,12 +86,60 @@ describe('editor', () => {
     await addWords(user, 'Cat, Catalog, Dog')
 
     expect(await screen.findByText('CAT is hidden inside CATALOG, so it would appear twice.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Hide CAT inside CATALOG' }))
+    const status = screen.getByRole('status')
+    expect(within(status).getByRole('button', { name: 'Remove Cat' })).toBeInTheDocument()
+    expect(within(status).getByRole('button', { name: 'Remove Catalog' })).toBeInTheDocument()
+
+    const list = screen.getByRole('list', { name: 'Words in your list' })
+    expect(within(list).getByRole('button', { name: 'Cat' }).parentElement).toHaveClass('border-tomato')
+    expect(within(list).getByRole('button', { name: 'Catalog' }).parentElement).toHaveClass('border-tomato')
+    expect(within(list).getByRole('button', { name: 'Dog' }).parentElement).not.toHaveClass('border-tomato')
+
+    await user.click(within(status).getByRole('button', { name: 'Hide CAT inside CATALOG' }))
 
     await waitFor(() => expect(useStore.getState().doc?.placements.some((p) => p.token === 'CAT')).toBe(true))
     expect(screen.queryByText(/hidden inside/)).not.toBeInTheDocument()
     const doc = useStore.getState().doc!
     expect(doc.placements.find((p) => p.token === 'CAT')?.nestedIn).toBe(doc.placements.find((p) => p.token === 'CATALOG')?.wordId)
+  })
+
+  it('can resolve a contained-word conflict by removing the host word', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await addWords(user, 'Table Saw, Portable Saw, Hammer')
+
+    expect(await screen.findByText('TABLESAW is hidden inside PORTABLESAW, so it would appear twice.')).toBeInTheDocument()
+    const status = screen.getByRole('status')
+    await user.click(within(status).getByRole('button', { name: 'Remove Portable Saw' }))
+
+    await waitFor(() => expect(screen.queryByText(/hidden inside/)).not.toBeInTheDocument())
+    expect(useStore.getState().gen.words.map((w) => w.token)).toEqual(['TABLESAW', 'HAMMER'])
+  })
+
+  it('offers removal for multiple hosts and keeps remaining conflicts actionable', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await addWords(user, 'Cat, Catalog, Bobcat, Dog')
+
+    expect(await screen.findByText(/CAT appears inside CATALOG, BOBCAT more than once/)).toBeInTheDocument()
+    const status = screen.getByRole('status')
+    expect(within(status).getByRole('button', { name: 'Remove Cat' })).toBeInTheDocument()
+    expect(within(status).getByRole('button', { name: 'Remove Catalog' })).toBeInTheDocument()
+    expect(within(status).getByRole('button', { name: 'Remove Bobcat' })).toBeInTheDocument()
+
+    const list = screen.getByRole('list', { name: 'Words in your list' })
+    for (const name of ['Cat', 'Catalog', 'Bobcat']) {
+      expect(within(list).getByRole('button', { name }).parentElement).toHaveClass('border-tomato')
+    }
+    expect(within(list).getByRole('button', { name: 'Dog' }).parentElement).not.toHaveClass('border-tomato')
+
+    await user.click(within(status).getByRole('button', { name: 'Remove Catalog' }))
+    expect(await screen.findByText('CAT is hidden inside BOBCAT, so it would appear twice.')).toBeInTheDocument()
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Remove Bobcat' })).toBeInTheDocument()
+
+    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Remove Bobcat' }))
+    await waitFor(() => expect(screen.queryByText(/hidden inside/)).not.toBeInTheDocument())
+    expect(useStore.getState().gen.words.map((w) => w.token)).toEqual(['CAT', 'DOG'])
   })
 
   it('applies a difficulty preset and switches to custom when tweaked', async () => {

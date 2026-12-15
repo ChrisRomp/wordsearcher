@@ -110,7 +110,7 @@ export function analyzeWords(words: readonly WordEntry[], opts: AnalyzeOptions):
           message: nestable
             ? `${a.token} is hidden inside ${hosts[0].token}, so it would appear twice.`
             : `${a.token} appears inside ${hosts.map((h) => h.token).join(', ')} more than once, so it can't be found uniquely.`,
-          wordIds: [a.id],
+          wordIds: [a.id, ...hosts.map((h) => h.id)],
           hostId: hosts[0].id,
           nestable,
         })
