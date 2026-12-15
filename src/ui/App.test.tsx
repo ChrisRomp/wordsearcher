@@ -142,6 +142,28 @@ describe('editor', () => {
     expect(useStore.getState().gen.words.map((w) => w.token)).toEqual(['CAT', 'DOG'])
   })
 
+  it('drops stale containment actions immediately when a host is edited or nesting is allowed', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await addWords(user, 'Cat, Catalog, Dog')
+
+    expect(await screen.findByText('CAT is hidden inside CATALOG, so it would appear twice.')).toBeInTheDocument()
+    const catalog = useStore.getState().gen.words.find((w) => w.token === 'CATALOG')!
+
+    act(() => useStore.getState().updateWord(catalog.id, { display: 'Bird' }))
+    const status = screen.getByRole('status')
+    expect(within(status).queryByRole('button', { name: /Hide CAT/ })).not.toBeInTheDocument()
+    expect(within(status).queryByRole('button', { name: 'Remove Bird' })).not.toBeInTheDocument()
+    expect(within(status).queryByRole('button', { name: 'Remove Cat' })).not.toBeInTheDocument()
+
+    await waitFor(() => expect(screen.queryByText(/hidden inside/)).not.toBeInTheDocument())
+    act(() => useStore.getState().updateWord(catalog.id, { display: 'Catalog' }))
+    expect(await screen.findByText('CAT is hidden inside CATALOG, so it would appear twice.')).toBeInTheDocument()
+    act(() => useStore.getState().allowNested('CAT'))
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Remove Cat' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Remove Catalog' })).not.toBeInTheDocument()
+  })
+
   it('applies a difficulty preset and switches to custom when tweaked', async () => {
     const user = userEvent.setup()
     render(<App />)
